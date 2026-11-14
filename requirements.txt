@@ -1,0 +1,10 @@
+# Runtime dependencies
+openai>=1.0.0
+streamlit[auth]>=1.66.0
+pandas>=2.0.0
+python-dotenv>=1.0.0
+sqlalchemy>=2.0
+argon2-cffi>=23.1
+
+# PostgreSQL driver (needed when DATABASE_URL points to PostgreSQL, as in production)
+psycopg[binary]>=3.1

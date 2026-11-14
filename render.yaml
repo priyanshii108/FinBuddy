@@ -1,0 +1,35 @@
+# Render Blueprint for FinBuddy: https://render.com/docs/blueprint-spec
+# Render builds the Dockerfile and asks for every `sync: false` value (secrets) when you
+# create the Blueprint. Secrets are never stored in this file or in Git.
+services:
+  - type: web
+    name: finbuddy
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # ---- Secrets (entered in the Render dashboard) ----
+      - key: DATABASE_URL          # Neon connection string (postgresql://...?sslmode=require)
+        sync: false
+      - key: OPENAI_API_KEY        # your Groq key (gsk_...)
+        sync: false
+      - key: BREVO_API_KEY         # Brevo API key (xkeysib-...)
+        sync: false
+      - key: SMTP_FROM             # e.g. FinBuddy <you@gmail.com>; must be a verified sender in Brevo
+        sync: false
+      - key: SUPPORT_EMAIL         # shown in the Privacy Policy and Terms for data requests
+        sync: false
+      # ---- Settings ----
+      - key: APP_ENV
+        value: production
+      - key: TRUST_PROXY_HEADERS   # Render terminates HTTPS in front of the app
+        value: "1"
+      - key: ORG_NAME
+        value: FinBuddy
+      - key: OPENAI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: OPENAI_MODEL
+        value: openai/gpt-oss-120b
+      # APP_BASE_URL defaults to Render's https://<service>.onrender.com address (see app.py).
+      # Set it only if you add a custom domain.

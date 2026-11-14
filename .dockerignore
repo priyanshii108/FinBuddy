@@ -1,0 +1,14 @@
+.venv/
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+data/
+**/__pycache__/
+.pytest_cache/
+.git/
+.claude/
+.agents/
+tests/
+*.md
+!legal/*.md
