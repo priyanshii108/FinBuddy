@@ -31,5 +31,10 @@ services:
         value: https://api.groq.com/openai/v1
       - key: OPENAI_MODEL
         value: openai/gpt-oss-120b
+      - key: PUBLIC_CHAT_MODE      # "0" = sign-in screen (with "Continue as guest" button); "1" = direct guest chat
+        value: "0"
+      - key: GUEST_RATE_LIMIT_PER_HOUR
+        value: "60"
+      # ALLOWED_FRAME_ANCESTORS: set to your website origin (e.g. https://yoursite.com) to embed via /?embed=1
       # APP_BASE_URL defaults to Render's https://<service>.onrender.com address (see app.py).
       # Set it only if you add a custom domain.

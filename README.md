@@ -36,6 +36,7 @@
      - **Chat:** Conversational assistant with suggested prompts and optional budget context.
      - **Budget:** Your income, current savings and expenses, with a category chart, itemised table, emergency-fund cover, and 50/30/20 targets.
    - **No pre-filled data:** new users are asked for their income, savings and expenses in a welcome dialog (or can skip it). Until then every figure shows **NA**.
+   - **Guest & Website Embed Modes (`?guest=1`, `?embed=1`):** visitors can click *Continue as guest* (or open `/?guest=1`, or set `PUBLIC_CHAT_MODE=1`) to chat without signing in. Pass `/?embed=1` for a compact, sidebar-free chat widget designed to be embedded in an `<iframe>` on financial websites (configure `ALLOWED_FRAME_ANCESTORS` in `.env` with the parent site's origin).
 
 5. **Secure Accounts & Database (`auth.py`, `auth_routes.py`, `db.py`, `mailer.py`)**
    - Sign in with **Google** (Streamlit's built-in `st.login`) or with **email + password**.

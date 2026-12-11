@@ -137,6 +137,8 @@ st.session_state.setdefault("profile", None)  # loaded from the database after s
 st.session_state.setdefault("onboarding_prompted", False)
 st.session_state.setdefault("user", None)       # {"id", "email", "name", "provider"}
 st.session_state.setdefault("chat_id", None)
+st.session_state.setdefault("guest", False)
+st.session_state.setdefault("force_sign_in", False)
 
 
 @st.cache_resource
@@ -170,6 +172,8 @@ def activate_user(user: dict, provider: str):
     st.session_state.chat_id = None
     st.session_state.pending_prompt = None
     st.session_state.onboarding_prompted = False
+    st.session_state.guest = False
+    st.session_state.force_sign_in = False
     st.session_state.view = "Chat"
 
 
@@ -194,6 +198,9 @@ APP_BASE_URL = os.getenv("APP_BASE_URL", "http://localhost:8501").rstrip("/")
 RESET_TOKEN = st.query_params.get("reset")
 VERIFY_TOKEN = st.query_params.get("verify")
 LEGAL_PAGE = st.query_params.get("page") if st.query_params.get("page") in account_ui.LEGAL_PAGES else None
+EMBED_MODE = st.query_params.get("embed") == "1"
+GUEST_PARAM = st.query_params.get("guest") == "1"
+PUBLIC_CHAT_MODE = os.getenv("PUBLIC_CHAT_MODE", "").strip() == "1"
 
 
 def client_ip():
@@ -233,6 +240,12 @@ if SERVER_MODE and not st.session_state.get("signing_out"):
             _clear_user()  # session expired, revoked (password reset) or signed out elsewhere
 
 USER = st.session_state.user
+if USER is None and not RESET_TOKEN and not VERIFY_TOKEN and not LEGAL_PAGE:
+    if EMBED_MODE or ((GUEST_PARAM or PUBLIC_CHAT_MODE) and not st.session_state.get("force_sign_in")):
+        st.session_state.guest = True
+IS_GUEST = USER is None and bool(st.session_state.get("guest"))
+if EMBED_MODE:
+    st.session_state.view = "Chat"
 
 # ---------------------------------------------------------
 # Page configuration and styling
@@ -240,9 +253,11 @@ USER = st.session_state.user
 st.set_page_config(
     page_title="FinBuddy",
     page_icon=":material/currency_rupee:",
-    layout="centered" if (USER is None or RESET_TOKEN or LEGAL_PAGE or st.session_state.view in ("Chat", "Account"))
-    else "wide",
-    initial_sidebar_state="expanded" if USER else "collapsed",
+    layout="centered" if (
+        (USER is None and not IS_GUEST) or EMBED_MODE or RESET_TOKEN or LEGAL_PAGE
+        or st.session_state.view in ("Chat", "Account")
+    ) else "wide",
+    initial_sidebar_state="collapsed" if (USER is None and not IS_GUEST) or EMBED_MODE else "expanded",
 )
 
 st.markdown("""
@@ -340,8 +355,23 @@ st.markdown("""
     .badge { padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 0.78rem; }
     .badge-pass { background: #ECFDF5; color: #047857; }
     .badge-fail { background: #FEF2F2; color: #B91C1C; }
+    .embed-bar {
+        display: flex; align-items: center; justify-content: space-between;
+        padding-bottom: 0.75rem; margin-bottom: 0.5rem; border-bottom: 1px solid #E5E7EB;
+    }
+    .embed-sub { font-size: 0.78rem; color: #6B7280; }
 </style>
 """, unsafe_allow_html=True)
+
+if EMBED_MODE:
+    st.markdown("""
+    <style>
+        section[data-testid="stSidebar"], [data-testid="collapsedControl"] { display: none; }
+        .block-container { padding-top: 1rem; padding-bottom: 4.5rem; }
+        .welcome { margin: 3vh 0 1.25rem 0; }
+        .welcome h1 { font-size: 1.5rem; }
+    </style>
+    """, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------
@@ -399,7 +429,8 @@ def profile_form(form_key: str, allow_skip: bool = False):
             st.error("Please enter your monthly in-hand income.")
             return
         expenses = {k: v for k, v in new_exp.items() if v is not None}
-        db.save_profile(st.session_state.user["id"], income, savings, expenses)
+        if not IS_GUEST:
+            db.save_profile(st.session_state.user["id"], income, savings, expenses)
         st.session_state.profile = {"income": income, "savings": savings, "expenses": expenses}
         st.toast("Your details have been saved.", icon=":material/check_circle:")
         st.rerun()
@@ -435,7 +466,7 @@ def open_chat(chat_id: int):
 
 
 def delete_current_chat():
-    if st.session_state.chat_id:
+    if not IS_GUEST and st.session_state.chat_id:
         db.delete_chat(st.session_state.user["id"], st.session_state.chat_id)
     new_chat()
 
@@ -616,6 +647,15 @@ def render_sign_in():
         if not creating:
             st.button("Forgot password?", type="tertiary", key="forgot_link",
                       on_click=lambda: st.session_state.update(auth_view="forgot"))
+
+    st.markdown('<div class="or-divider">or</div>', unsafe_allow_html=True)
+    if st.button("Continue as guest — chat without signing in", icon=":material/chat:",
+                 width="stretch", key="guest_continue"):
+        st.session_state.guest = True
+        st.session_state.force_sign_in = False
+        st.session_state.onboarding_prompted = True
+        st.session_state.view = "Chat"
+        st.rerun()
 
     if not GOOGLE_ENABLED:
         st.caption("Google sign-in is not configured on this server. See the README to enable it.")
@@ -798,7 +838,7 @@ if VERIFY_TOKEN:
 if RESET_TOKEN:
     render_reset_password(RESET_TOKEN)
     st.stop()
-if USER is None:
+if USER is None and not IS_GUEST:
     render_sign_in()
     st.stop()
 
@@ -819,102 +859,124 @@ if profile:
 
 
 # ---------------------------------------------------------
-# Sidebar
+# Sidebar (hidden in compact ?embed=1 widget mode)
 # ---------------------------------------------------------
-with st.sidebar:
-    st.markdown(
-        '<div class="brand"><div class="brand-mark">₹</div><div class="brand-name">FinBuddy</div></div>',
-        unsafe_allow_html=True,
-    )
-    st.button("New chat", icon=":material/edit_square:", width="stretch", on_click=new_chat)
+offline_mode = False
+active_base_url = PROVIDERS[DEFAULT_PROVIDER]["base_url"]
+selected_model = DEFAULT_MODEL
+inject_budget = True
 
-    st.markdown('<div class="side-label">Workspace</div>', unsafe_allow_html=True)
-    for v in VIEWS:
-        st.button(
-            v, icon=VIEW_ICONS[v], width="stretch",
-            type="primary" if st.session_state.view == v else "tertiary",
-            on_click=lambda v=v: st.session_state.update(view=v),
-            key=f"nav_{v}",
+if not EMBED_MODE:
+    with st.sidebar:
+        st.markdown(
+            '<div class="brand"><div class="brand-mark">₹</div><div class="brand-name">FinBuddy</div></div>',
+            unsafe_allow_html=True,
         )
+        st.button("New chat", icon=":material/edit_square:", width="stretch", on_click=new_chat)
 
-    recent = db.list_chats(USER["id"], limit=15)
-    if recent:
-        st.markdown('<div class="side-label">Recent chats</div>', unsafe_allow_html=True)
-        with st.container(key="recent_chats"):
-            for c in recent:
-                active = c["id"] == st.session_state.chat_id and st.session_state.view == "Chat"
-                st.button(md_safe(c["title"]), key=f"chat_{c['id']}", width="stretch", help=None,
-                          type="secondary" if active else "tertiary", on_click=open_chat, args=(c["id"],))
-        if st.session_state.chat_id:
-            st.button("Delete current chat", icon=":material/delete:", type="tertiary",
-                      key="delete_chat", on_click=delete_current_chat)
+        st.markdown('<div class="side-label">Workspace</div>', unsafe_allow_html=True)
+        for v in VIEWS:
+            st.button(
+                v, icon=VIEW_ICONS[v], width="stretch",
+                type="primary" if st.session_state.view == v else "tertiary",
+                on_click=lambda v=v: st.session_state.update(view=v),
+                key=f"nav_{v}",
+            )
 
-    a = analysis or {}
-    st.markdown('<div class="side-label">Monthly snapshot</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="snapshot">'
-        f'<div><span>Income</span><b>{fmt_money(a.get("income"))}</b></div>'
-        f'<div><span>Expenses</span><b>{fmt_money(a.get("total_expenses"))}</b></div>'
-        f'<div><span>Balance</span><b>{fmt_money(a.get("remaining_balance"))}</b></div>'
-        f'<div><span>Savings rate</span><b>{fmt_pct(a.get("savings_rate_pct"))}</b></div>'
-        f'<div><span>Current savings</span><b>{fmt_money(current_savings)}</b></div>'
-        "</div>",
-        unsafe_allow_html=True,
-    )
-    if profile is None:
-        st.button("Add your details", icon=":material/person_add:", width="stretch", key="sidebar_add_details",
-                  on_click=lambda: st.session_state.update(open_details_dialog=True))
+        recent = [] if IS_GUEST else db.list_chats(USER["id"], limit=15)
+        if recent:
+            st.markdown('<div class="side-label">Recent chats</div>', unsafe_allow_html=True)
+            with st.container(key="recent_chats"):
+                for c in recent:
+                    active = c["id"] == st.session_state.chat_id and st.session_state.view == "Chat"
+                    st.button(md_safe(c["title"]), key=f"chat_{c['id']}", width="stretch", help=None,
+                              type="secondary" if active else "tertiary", on_click=open_chat, args=(c["id"],))
+            if st.session_state.chat_id:
+                st.button("Delete current chat", icon=":material/delete:", type="tertiary",
+                          key="delete_chat", on_click=delete_current_chat)
+        elif IS_GUEST and st.session_state.messages:
+            st.button("Clear current chat", icon=":material/delete:", type="tertiary",
+                      key="delete_guest_chat", on_click=delete_current_chat)
 
-    st.markdown('<div class="side-label">Settings</div>', unsafe_allow_html=True)
-    with st.expander("Model & data", icon=":material/tune:"):
-        offline_mode = st.toggle(
-            "Offline demo mode", value=False,
-            help="Generate local responses without calling an API.",
+        a = analysis or {}
+        st.markdown('<div class="side-label">Monthly snapshot</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="snapshot">'
+            f'<div><span>Income</span><b>{fmt_money(a.get("income"))}</b></div>'
+            f'<div><span>Expenses</span><b>{fmt_money(a.get("total_expenses"))}</b></div>'
+            f'<div><span>Balance</span><b>{fmt_money(a.get("remaining_balance"))}</b></div>'
+            f'<div><span>Savings rate</span><b>{fmt_pct(a.get("savings_rate_pct"))}</b></div>'
+            f'<div><span>Current savings</span><b>{fmt_money(current_savings)}</b></div>'
+            "</div>",
+            unsafe_allow_html=True,
         )
-        if offline_mode:
-            active_base_url, selected_model = None, "offline-demo"
-        else:
-            provider = st.selectbox("Provider", list(PROVIDERS), index=list(PROVIDERS).index(DEFAULT_PROVIDER))
-            if provider == "Custom endpoint":
-                active_base_url = st.text_input("Base URL", value=PROVIDERS[provider]["base_url"])
+        if profile is None:
+            st.button("Add your details", icon=":material/person_add:", width="stretch", key="sidebar_add_details",
+                      on_click=lambda: st.session_state.update(open_details_dialog=True))
+
+        st.markdown('<div class="side-label">Settings</div>', unsafe_allow_html=True)
+        with st.expander("Model & data", icon=":material/tune:"):
+            offline_mode = st.toggle(
+                "Offline demo mode", value=False,
+                help="Generate local responses without calling an API.",
+            )
+            if offline_mode:
+                active_base_url, selected_model = None, "offline-demo"
             else:
-                active_base_url = PROVIDERS[provider]["base_url"]
-            models = list(dict.fromkeys(
-                ([DEFAULT_MODEL] if provider == DEFAULT_PROVIDER else []) + PROVIDERS[provider]["models"]
-            )) or [DEFAULT_MODEL]
-            selected_model = st.selectbox("Model", models)
-        inject_budget = st.toggle(
-            "Share budget with assistant", value=True,
-            help="Include your budget figures in the assistant's context.",
+                provider = st.selectbox("Provider", list(PROVIDERS), index=list(PROVIDERS).index(DEFAULT_PROVIDER))
+                if provider == "Custom endpoint":
+                    active_base_url = st.text_input("Base URL", value=PROVIDERS[provider]["base_url"])
+                else:
+                    active_base_url = PROVIDERS[provider]["base_url"]
+                models = list(dict.fromkeys(
+                    ([DEFAULT_MODEL] if provider == DEFAULT_PROVIDER else []) + PROVIDERS[provider]["models"]
+                )) or [DEFAULT_MODEL]
+                selected_model = st.selectbox("Model", models)
+            inject_budget = st.toggle(
+                "Share budget with assistant", value=True,
+                help="Include your budget figures in the assistant's context.",
+            )
+
+        if offline_mode:
+            dot, label = "#9CA3AF", "Offline demo"
+        elif API_KEY_ENV and OPENAI_AVAILABLE:
+            dot, label = "#10B981", f"Connected · {selected_model}"
+        else:
+            dot, label = "#EF4444", "API key missing"
+        st.markdown(
+            f'<div class="status-row"><span class="dot" style="background:{dot}"></span>{label}</div>',
+            unsafe_allow_html=True,
         )
 
-    if offline_mode:
-        dot, label = "#9CA3AF", "Offline demo"
-    elif API_KEY_ENV and OPENAI_AVAILABLE:
-        dot, label = "#10B981", f"Connected · {selected_model}"
-    else:
-        dot, label = "#EF4444", "API key missing"
-    st.markdown(
-        f'<div class="status-row"><span class="dot" style="background:{dot}"></span>{label}</div>',
-        unsafe_allow_html=True,
-    )
+        st.markdown('<div class="side-label">Account</div>', unsafe_allow_html=True)
+        if IS_GUEST:
+            st.markdown(
+                '<div class="account"><b>Guest session</b><br>'
+                "Temporary in this browser — sign in to save chats &amp; budget.</div>",
+                unsafe_allow_html=True,
+            )
+            if st.button("Sign in / Create account", icon=":material/login:", width="stretch", key="guest_sign_in"):
+                st.session_state.guest = False
+                st.session_state.force_sign_in = True
+                if "guest" in st.query_params:
+                    del st.query_params["guest"]
+                st.rerun()
+        else:
+            via = "Google" if USER["provider"] == "google" else "email"
+            st.markdown(
+                f'<div class="account"><b>{html.escape(USER.get("name") or USER["email"].split("@")[0])}</b><br>'
+                f'{html.escape(USER["email"])} · {via}</div>',
+                unsafe_allow_html=True,
+            )
+            st.button("Account settings", icon=":material/manage_accounts:", width="stretch", key="nav_Account",
+                      type="primary" if st.session_state.view == "Account" else "secondary",
+                      on_click=lambda: st.session_state.update(view="Account"))
+            if st.button("Sign out", icon=":material/logout:", width="stretch", key="sign_out"):
+                sign_out()
 
-    st.markdown('<div class="side-label">Account</div>', unsafe_allow_html=True)
-    via = "Google" if USER["provider"] == "google" else "email"
-    st.markdown(
-        f'<div class="account"><b>{html.escape(USER.get("name") or USER["email"].split("@")[0])}</b><br>'
-        f'{html.escape(USER["email"])} · {via}</div>',
-        unsafe_allow_html=True,
-    )
-    st.button("Account settings", icon=":material/manage_accounts:", width="stretch", key="nav_Account",
-              type="primary" if st.session_state.view == "Account" else "secondary",
-              on_click=lambda: st.session_state.update(view="Account"))
-    if st.button("Sign out", icon=":material/logout:", width="stretch", key="sign_out"):
-        sign_out()
-
-# Ask new users for their details once per session, or when they choose "Add your details".
+# Ask signed-in users for their details once per session, or when anyone chooses "Add your details".
 if st.session_state.pop("open_details_dialog", False) or (
-    profile is None and not st.session_state.onboarding_prompted
+    not IS_GUEST and profile is None and not st.session_state.onboarding_prompted
 ):
     st.session_state.onboarding_prompted = True
     onboarding_dialog()
@@ -926,7 +988,7 @@ if _flash_error := st.session_state.pop("flash_error", None):
     st.error(_flash_error)
 
 # Remind password users to verify their email.
-if not USER.get("verified") and st.session_state.view != "Account":
+if USER and not USER.get("verified") and st.session_state.view != "Account":
     _db_user = db.get_user(USER["id"])
     if _db_user and _db_user.get("email_verified_at"):
         USER["verified"] = True
@@ -950,7 +1012,7 @@ def _refresh_user():
 # =========================================================
 # View: Account
 # =========================================================
-if st.session_state.view == "Account":
+if st.session_state.view == "Account" and USER:
     account_ui.render_account_page(
         USER["id"], session_token=_cookie(SESSION_COOKIE), server_mode=SERVER_MODE,
         app_base_url=APP_BASE_URL, sign_out=sign_out, refresh_user=_refresh_user,
@@ -960,6 +1022,16 @@ if st.session_state.view == "Account":
 # View: Chat
 # =========================================================
 elif st.session_state.view == "Chat":
+    if EMBED_MODE:
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown(
+                '<div class="brand"><div class="brand-mark">₹</div>'
+                '<div><div class="brand-name">FinBuddy</div>'
+                '<div class="embed-sub">Personal finance assistant</div></div></div>',
+                unsafe_allow_html=True,
+            )
+            st.button("New chat", icon=":material/edit_square:", on_click=new_chat, key="embed_new_chat")
+        st.divider()
     prompt = st.session_state.pending_prompt
     st.session_state.pending_prompt = None
     user_input = st.chat_input("Message FinBuddy")
@@ -990,10 +1062,11 @@ elif st.session_state.view == "Chat":
         render(m["role"], m["content"], m.get("error", False))
 
     if prompt:
-        if st.session_state.chat_id is None:
-            st.session_state.chat_id = db.create_chat(USER["id"], prompt)
+        if not IS_GUEST:
+            if st.session_state.chat_id is None:
+                st.session_state.chat_id = db.create_chat(USER["id"], prompt)
+            db.add_message(USER["id"], st.session_state.chat_id, "user", prompt)
         st.session_state.messages.append({"role": "user", "content": prompt})
-        db.add_message(USER["id"], st.session_state.chat_id, "user", prompt)
         render("user", prompt)
 
         error, streamed = False, False
@@ -1012,63 +1085,73 @@ elif st.session_state.view == "Chat":
             elif not OPENAI_AVAILABLE:
                 reply, error = "The `openai` package is not installed in this environment.", True
             else:
-                system = SYSTEM_PROMPT
-                if inject_budget and analysis:
-                    system += (
-                        "\n\nCURRENT USER BUDGET (calculated in Python — use these exact figures):\n"
-                        f"- Monthly income: {format_currency(analysis['income'])}\n"
-                        f"- Total expenses: {format_currency(analysis['total_expenses'])}\n"
-                        f"- Remaining balance: {format_currency(analysis['remaining_balance'])}\n"
-                        f"- Savings rate: {format_percentage(analysis['savings_rate_pct'])}\n"
-                        f"- Status: {analysis['status']}\n"
-                        f"- Expense breakdown: {analysis['expense_breakdown']}\n"
-                        f"- 50/30/20 targets: {analysis['ideal_50_30_20']}\n"
-                        f"- Current savings: {fmt_money(current_savings)}\n"
-                        f"- Emergency cover: {fmt_months(emergency_months)} of expenses"
+                guest_limit = int(os.getenv("GUEST_RATE_LIMIT_PER_HOUR", "60") or "60")
+                if IS_GUEST and guest_limit > 0 and not db.rate_limit_hit(
+                    f"guest-chat:{client_ip()}", guest_limit, 3600
+                ):
+                    reply, error = (
+                        "Guest message limit reached for this hour. Please try again later or sign in.",
+                        True,
                     )
-                elif not analysis:
-                    system += (
-                        "\n\nThe user has not shared their income or expenses yet. If they ask about their own "
-                        "budget, ask them to add their details on the Budget page (or share the figures in chat)."
-                    )
-                history = [
-                    {"role": m["role"], "content": m["content"]}
-                    for m in st.session_state.messages[-10:] if not m.get("error")
-                ]
-                reply, allowed = None, False
-                with st.spinner("Thinking…"):
-                    try:
-                        client = OpenAI(api_key=API_KEY_ENV, base_url=active_base_url)
-                        # Topic check first: off-topic questions never reach the main model.
-                        allowed = guardrails.is_allowed(
-                            guardrails.classify(prompt, earlier, client=client, model=selected_model))
-                        if not allowed:
-                            reply = guardrails.OFF_TOPIC_REPLY
-                    except Exception as e:
-                        reply, error = friendly_api_error(e, selected_model), True
-                if allowed and not error:
-                    # Stream the answer so it appears as it is written.
-                    parts = []
-
-                    def _chunks():
-                        for piece in chat_engine.stream_model(client, history, system, selected_model):
-                            parts.append(piece)
-                            yield md_safe(piece)
-
-                    try:
-                        st.write_stream(_chunks())
-                        reply, streamed = "".join(parts), bool(parts)
-                    except Exception as e:
-                        if parts:  # keep what arrived and say it was cut off
-                            reply, streamed = "".join(parts) + "\n\n*(The response was interrupted.)*", True
-                            st.error(friendly_api_error(e, selected_model))
-                        else:
+                else:
+                    system = SYSTEM_PROMPT
+                    if inject_budget and analysis:
+                        system += (
+                            "\n\nCURRENT USER BUDGET (calculated in Python — use these exact figures):\n"
+                            f"- Monthly income: {format_currency(analysis['income'])}\n"
+                            f"- Total expenses: {format_currency(analysis['total_expenses'])}\n"
+                            f"- Remaining balance: {format_currency(analysis['remaining_balance'])}\n"
+                            f"- Savings rate: {format_percentage(analysis['savings_rate_pct'])}\n"
+                            f"- Status: {analysis['status']}\n"
+                            f"- Expense breakdown: {analysis['expense_breakdown']}\n"
+                            f"- 50/30/20 targets: {analysis['ideal_50_30_20']}\n"
+                            f"- Current savings: {fmt_money(current_savings)}\n"
+                            f"- Emergency cover: {fmt_months(emergency_months)} of expenses"
+                        )
+                    elif not analysis:
+                        system += (
+                            "\n\nThe user has not shared their income or expenses yet. If they ask about their own "
+                            "budget, ask them to add their details on the Budget page (or share the figures in chat)."
+                        )
+                    history = [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in st.session_state.messages[-10:] if not m.get("error")
+                    ]
+                    reply, allowed = None, False
+                    with st.spinner("Thinking…"):
+                        try:
+                            client = OpenAI(api_key=API_KEY_ENV, base_url=active_base_url)
+                            # Topic check first: off-topic questions never reach the main model.
+                            allowed = guardrails.is_allowed(
+                                guardrails.classify(prompt, earlier, client=client, model=selected_model))
+                            if not allowed:
+                                reply = guardrails.OFF_TOPIC_REPLY
+                        except Exception as e:
                             reply, error = friendly_api_error(e, selected_model), True
+                    if allowed and not error:
+                        # Stream the answer so it appears as it is written.
+                        parts = []
+
+                        def _chunks():
+                            for piece in chat_engine.stream_model(client, history, system, selected_model):
+                                parts.append(piece)
+                                yield md_safe(piece)
+
+                        try:
+                            st.write_stream(_chunks())
+                            reply, streamed = "".join(parts), bool(parts)
+                        except Exception as e:
+                            if parts:  # keep what arrived and say it was cut off
+                                reply, streamed = "".join(parts) + "\n\n*(The response was interrupted.)*", True
+                                st.error(friendly_api_error(e, selected_model))
+                            else:
+                                reply, error = friendly_api_error(e, selected_model), True
             if not streamed:
                 (st.error if error else st.markdown)(md_safe(reply) or "No response was returned.")
         reply = reply or "No response was returned."
         st.session_state.messages.append({"role": "assistant", "content": reply, "error": error})
-        db.add_message(USER["id"], st.session_state.chat_id, "assistant", reply, is_error=error)
+        if not IS_GUEST:
+            db.add_message(USER["id"], st.session_state.chat_id, "assistant", reply, is_error=error)
         st.rerun()  # refresh the sidebar's recent-chats list
 
     st.markdown(
@@ -1093,7 +1176,8 @@ elif st.session_state.view == "Budget":
         with st.expander("Edit your details", icon=":material/edit:"):
             profile_form("budget_form")
             if st.button("Clear my details", icon=":material/delete:", type="tertiary"):
-                db.delete_profile(USER["id"])
+                if not IS_GUEST:
+                    db.delete_profile(USER["id"])
                 st.session_state.profile = None
                 st.rerun()
 

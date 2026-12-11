@@ -93,7 +93,14 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         h = response.headers
         h.setdefault("X-Content-Type-Options", "nosniff")
-        h.setdefault("X-Frame-Options", "SAMEORIGIN")
+        frame_ancestors = (
+            os.getenv("ALLOWED_FRAME_ANCESTORS", "").replace("\r", "").replace("\n", "").strip()
+        )
+        if frame_ancestors:
+            # Allow configured financial websites to embed FinBuddy via <iframe>.
+            h.setdefault("Content-Security-Policy", f"frame-ancestors {frame_ancestors}")
+        else:
+            h.setdefault("X-Frame-Options", "SAMEORIGIN")
         h.setdefault("Referrer-Policy", "no-referrer")  # never leak reset/sign-in tokens in Referer
         h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         if _is_https(request):

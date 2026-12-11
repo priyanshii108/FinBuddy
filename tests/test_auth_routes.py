@@ -33,8 +33,18 @@ def test_device_cookie_and_security_headers(client):
     assert auth_routes.DEVICE_COOKIE in cookie_header
     assert "httponly" in cookie_header.lower() and "samesite=lax" in cookie_header.lower()
     assert resp.headers["x-frame-options"] == "SAMEORIGIN"
+    assert "content-security-policy" not in {k.lower() for k in resp.headers}
     assert resp.headers["x-content-type-options"] == "nosniff"
     assert resp.headers["referrer-policy"] == "no-referrer"
+
+
+def test_allowed_frame_ancestors_header(client, monkeypatch):
+    monkeypatch.setenv("ALLOWED_FRAME_ANCESTORS", "https://finance.example.com https://partner.example.com")
+    resp = client.get("/")
+    assert "x-frame-options" not in {k.lower() for k in resp.headers}
+    assert resp.headers["content-security-policy"] == (
+        "frame-ancestors https://finance.example.com https://partner.example.com"
+    )
 
 
 def test_ticket_exchange_sets_httponly_session_cookie(client):
