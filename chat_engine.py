@@ -8,6 +8,8 @@ is tried first; providers that don't support it fall back to Chat Completions.
 
 from typing import Dict, Iterator, List
 
+from guardrails import is_reasoning_model
+
 
 def stream_model(client, history: List[Dict], system: str, model: str) -> Iterator[str]:
     """
@@ -18,8 +20,12 @@ def stream_model(client, history: List[Dict], system: str, model: str) -> Iterat
     used instead. An error after text has started is raised to the caller.
     """
     started = False
+    use_low = is_reasoning_model(model)
+    resp_kwargs = {"reasoning": {"effort": "low"}} if use_low else {}
     try:
-        for event in client.responses.create(model=model, instructions=system, input=history, stream=True):
+        for event in client.responses.create(
+            model=model, instructions=system, input=history, stream=True, **resp_kwargs
+        ):
             if getattr(event, "type", "") == "response.output_text.delta" and event.delta:
                 started = True
                 yield event.delta
@@ -29,6 +35,16 @@ def stream_model(client, history: List[Dict], system: str, model: str) -> Iterat
         if started:
             raise
     messages = [{"role": "system", "content": system}] + history
-    for chunk in client.chat.completions.create(model=model, messages=messages, stream=True):
-        if chunk.choices and chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
+    chat_kwargs = {"reasoning_effort": "low"} if use_low else {}
+    try:
+        stream = client.chat.completions.create(model=model, messages=messages, stream=True, **chat_kwargs)
+        for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                started = True
+                yield chunk.choices[0].delta.content
+    except Exception:
+        if started or not chat_kwargs:
+            raise
+        for chunk in client.chat.completions.create(model=model, messages=messages, stream=True):
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content

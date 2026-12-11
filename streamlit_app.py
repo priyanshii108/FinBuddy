@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import time
 
 import pandas as pd
 import streamlit as st
@@ -174,6 +175,8 @@ def activate_user(user: dict, provider: str):
     st.session_state.onboarding_prompted = False
     st.session_state.guest = False
     st.session_state.force_sign_in = False
+    st.session_state._recent_chats = None
+    st.session_state._verify_checked_at = 0.0
     st.session_state.view = "Chat"
 
 
@@ -195,8 +198,8 @@ if GOOGLE_ENABLED:
 # ---------------------------------------------------------
 SERVER_MODE = os.environ.get("FINBUDDY_SERVER") == "1"  # set by app.py
 APP_BASE_URL = os.getenv("APP_BASE_URL", "http://localhost:8501").rstrip("/")
-RESET_TOKEN = st.query_params.get("reset")
-VERIFY_TOKEN = st.query_params.get("verify")
+RESET_TOKEN = (st.query_params.get("reset") or "").strip()
+VERIFY_TOKEN = (st.query_params.get("verify") or "").strip()
 LEGAL_PAGE = st.query_params.get("page") if st.query_params.get("page") in account_ui.LEGAL_PAGES else None
 EMBED_MODE = st.query_params.get("embed") == "1"
 GUEST_PARAM = st.query_params.get("guest") == "1"
@@ -227,17 +230,30 @@ def _clear_user():
     st.session_state.profile = None
     st.session_state.messages = []
     st.session_state.chat_id = None
+    st.session_state._recent_chats = None
+    st.session_state._session_checked_at = 0.0
+    st.session_state._session_token_checked = None
 
 
 if SERVER_MODE and not st.session_state.get("signing_out"):
     _token = _cookie(SESSION_COOKIE)
     _current = st.session_state.user
     if _current is None or _current.get("provider") == "password":
-        _db_user = db.get_session_user(_token) if _token else None
-        if _db_user and (_current is None or _current["id"] != _db_user["id"]):
-            activate_user(_db_user, "password")
-        elif _db_user is None and _current is not None:
-            _clear_user()  # session expired, revoked (password reset) or signed out elsewhere
+        _now_ts = time.monotonic()
+        _needs_check = (
+            _current is None
+            or not _token
+            or _token != st.session_state.get("_session_token_checked")
+            or (_now_ts - st.session_state.get("_session_checked_at", 0.0)) > 60.0
+        )
+        if _needs_check:
+            _db_user = db.get_session_user(_token) if _token else None
+            st.session_state._session_token_checked = _token
+            st.session_state._session_checked_at = _now_ts
+            if _db_user and (_current is None or _current["id"] != _db_user["id"]):
+                activate_user(_db_user, "password")
+            elif _db_user is None and _current is not None:
+                _clear_user()  # session expired, revoked (password reset) or signed out elsewhere
 
 USER = st.session_state.user
 if USER is None and not RESET_TOKEN and not VERIFY_TOKEN and not LEGAL_PAGE:
@@ -468,6 +484,7 @@ def open_chat(chat_id: int):
 def delete_current_chat():
     if not IS_GUEST and st.session_state.chat_id:
         db.delete_chat(st.session_state.user["id"], st.session_state.chat_id)
+        st.session_state._recent_chats = None
     new_chat()
 
 
@@ -561,13 +578,18 @@ def render_forgot_password():
             submitted = st.form_submit_button("Send reset link", type="primary", width="stretch")
         if submitted:
             try:
-                if email.strip():
-                    result = auth.request_password_reset(email, ip=client_ip())
-                    if result:
-                        user, token = result
-                        log.info("password reset requested user_id=%s", user["id"])
-                        mailer.send_password_reset(user["email"], user.get("name") or "",
-                                                   f"{APP_BASE_URL}/?reset={token}", auth.RESET_TTL_SECONDS // 60)
+                clean_email = db.normalize_email(email)
+                if clean_email:
+                    last_email, last_ts = st.session_state.get("_last_reset_sent", ("", 0.0))
+                    # Avoid invalidating the first link if the user double-clicks during lag.
+                    if clean_email != last_email or (time.monotonic() - last_ts) > 45.0:
+                        result = auth.request_password_reset(clean_email, ip=client_ip())
+                        if result:
+                            user, token = result
+                            log.info("password reset requested user_id=%s", user["id"])
+                            mailer.send_password_reset(user["email"], user.get("name") or "",
+                                                       f"{APP_BASE_URL}/?reset={token}", auth.RESET_TTL_SECONDS // 60)
+                        st.session_state._last_reset_sent = (clean_email, time.monotonic())
             except auth.AuthError as e:
                 st.error(str(e))
                 return
@@ -883,7 +905,12 @@ if not EMBED_MODE:
                 key=f"nav_{v}",
             )
 
-        recent = [] if IS_GUEST else db.list_chats(USER["id"], limit=15)
+        if IS_GUEST:
+            recent = []
+        else:
+            if st.session_state.get("_recent_chats") is None:
+                st.session_state._recent_chats = db.list_chats(USER["id"], limit=15)
+            recent = st.session_state._recent_chats
         if recent:
             st.markdown('<div class="side-label">Recent chats</div>', unsafe_allow_html=True)
             with st.container(key="recent_chats"):
@@ -989,15 +1016,19 @@ if _flash_error := st.session_state.pop("flash_error", None):
 
 # Remind password users to verify their email.
 if USER and not USER.get("verified") and st.session_state.view != "Account":
-    _db_user = db.get_user(USER["id"])
-    if _db_user and _db_user.get("email_verified_at"):
-        USER["verified"] = True
-    else:
+    _now_v = time.monotonic()
+    if (_now_v - st.session_state.get("_verify_checked_at", 0.0)) > 60.0:
+        _db_user = db.get_user(USER["id"])
+        st.session_state._verify_checked_at = _now_v
+        if _db_user and _db_user.get("email_verified_at"):
+            USER["verified"] = True
+    if not USER.get("verified"):
         with st.container(border=True):
             c1, c2 = st.columns([3, 1], vertical_alignment="center")
             c1.markdown(f":material/mark_email_unread: **Please verify your email.** We sent a link to "
                         f"{html.escape(USER['email'])}. Verifying lets you recover your account if you forget your password.")
             if c2.button("Resend email", key="banner_resend", width="stretch"):
+                _db_user = db.get_user(USER["id"])
                 if account_ui.send_verification_email(_db_user, APP_BASE_URL):
                     st.toast("Verification email sent.", icon=":material/mail:")
                 else:
@@ -1062,9 +1093,12 @@ elif st.session_state.view == "Chat":
         render(m["role"], m["content"], m.get("error", False))
 
     if prompt:
+        created_new_chat = False
         if not IS_GUEST:
             if st.session_state.chat_id is None:
                 st.session_state.chat_id = db.create_chat(USER["id"], prompt)
+                st.session_state._recent_chats = None
+                created_new_chat = True
             db.add_message(USER["id"], st.session_state.chat_id, "user", prompt)
         st.session_state.messages.append({"role": "user", "content": prompt})
         render("user", prompt)
@@ -1152,7 +1186,8 @@ elif st.session_state.view == "Chat":
         st.session_state.messages.append({"role": "assistant", "content": reply, "error": error})
         if not IS_GUEST:
             db.add_message(USER["id"], st.session_state.chat_id, "assistant", reply, is_error=error)
-        st.rerun()  # refresh the sidebar's recent-chats list
+        if created_new_chat:
+            st.rerun()  # refresh the sidebar's recent-chats list for newly created chats
 
     st.markdown(
         '<div class="input-note">FinBuddy provides educational information only. It is not a SEBI-registered adviser; consult a qualified professional before investing.</div>',

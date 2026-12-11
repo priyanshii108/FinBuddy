@@ -44,9 +44,12 @@ SYSTEM_PROMPT = (
     "change with each Union Budget; point them to incometax.gov.in for current figures.\n\n"
     "Rules:\n"
     "1. You are NOT a SEBI-registered investment adviser, tax consultant, or chartered accountant. Provide educational guidance only.\n"
-    "2. When explaining calculations, break down the steps clearly.\n"
-    "3. Be concise, practical, and professional. Explain any jargon you use.\n"
-    "4. Use a formal tone and well-structured Markdown. Do not use emojis."
+    "2. Match response length strictly to the question's complexity — never write a long essay for a simple question:\n"
+    "   - Simple definitions or quick questions (e.g. 'What is a SIP?', 'What is PPF lock-in?'): 3 to 5 concise sentences or up to 4 short bullet points (~60-120 words total). Answer directly with no filler intro.\n"
+    "   - Calculations or comparisons: state the direct result first, followed by brief step-by-step math or a compact 3-5 bullet/table comparison (~100-180 words).\n"
+    "   - Broad planning or explicit 'explain in detail' requests: structured, practical breakdown (~180-280 words max).\n"
+    "3. Explain any jargon briefly inline and do not repeat a lengthy disclaimer at the end (the UI already displays the educational notice).\n"
+    "4. Use a formal tone and clean Markdown. Do not use emojis."
 )
 
 CLASSIFIER_PROMPT = (
@@ -134,6 +137,12 @@ def parse_label(raw: str) -> Optional[str]:
     return found[-1] if found else None
 
 
+def is_reasoning_model(model: Optional[str]) -> bool:
+    """True for reasoning-capable models that support low-effort tuning for faster chat."""
+    m = (model or "").lower()
+    return any(tag in m for tag in ("gpt-oss", "qwen3", "deepseek-r", "gpt-5", "o1", "o3", "o4"))
+
+
 def classify(text: str, history: Optional[List[Dict]] = None, client=None, model: Optional[str] = None) -> str:
     """
     Return FINANCE, CHAT, or OTHER for the latest user message.
@@ -150,12 +159,21 @@ def classify(text: str, history: Optional[List[Dict]] = None, client=None, model
         f"{m['role'].upper()}: {m['content'][:400]}" for m in history[-4:] if m.get("content")
     ) or "(none)"
     user_block = f"Recent conversation:\n{recent}\n\nLATEST USER MESSAGE:\n<<<\n{text[:2000]}\n>>>"
+    extra = {"reasoning_effort": "low"} if is_reasoning_model(model) else {"max_tokens": 16}
     try:
-        resp = client.chat.completions.create(
-            model=model,
-            temperature=0,
-            messages=[{"role": "system", "content": CLASSIFIER_PROMPT}, {"role": "user", "content": user_block}],
-        )
+        try:
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0,
+                messages=[{"role": "system", "content": CLASSIFIER_PROMPT}, {"role": "user", "content": user_block}],
+                **extra,
+            )
+        except Exception:
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0,
+                messages=[{"role": "system", "content": CLASSIFIER_PROMPT}, {"role": "user", "content": user_block}],
+            )
         label = parse_label(resp.choices[0].message.content)
     except Exception:
         label = None

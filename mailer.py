@@ -62,8 +62,14 @@ def is_production() -> bool:
 def _deliver_brevo(to: str, subject: str, text: str, html_body: str = None) -> None:
     """Send through Brevo's HTTPS API; raises on failure."""
     name, address = parseaddr(os.environ["SMTP_FROM"])
-    payload = {"sender": {"email": address, **({"name": name} if name else {})},
-               "to": [{"email": to}], "subject": subject, "textContent": text}
+    payload = {
+        "sender": {"email": address, **({"name": name} if name else {})},
+        "to": [{"email": to}],
+        "subject": subject,
+        "textContent": text,
+        # Keep reset/verification links verbatim; Brevo click-tracking rewrites URLs by default.
+        "headers": {"X-Mailin-Track-Clicks": "0", "X-Mailin-Track-Opens": "0"},
+    }
     if html_body:
         payload["htmlContent"] = html_body
     req = urllib.request.Request(BREVO_URL, data=json.dumps(payload).encode("utf-8"), method="POST", headers={

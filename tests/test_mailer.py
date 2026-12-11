@@ -65,6 +65,7 @@ def test_brevo_request(monkeypatch):
         "sender": {"email": "sender@example.com", "name": "FinBuddy"},
         "to": [{"email": "user@example.com"}],
         "subject": "Subject", "textContent": "Plain text", "htmlContent": "<p>HTML</p>",
+        "headers": {"X-Mailin-Track-Clicks": "0", "X-Mailin-Track-Opens": "0"},
     }
 
 

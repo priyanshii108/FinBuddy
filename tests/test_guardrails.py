@@ -93,3 +93,10 @@ class TestClassifier:
 def test_system_prompt_contains_refusal_and_scope():
     assert g.OFF_TOPIC_REPLY in g.SYSTEM_PROMPT
     assert "STRICT SCOPE" in g.SYSTEM_PROMPT
+    assert "Match response length" in g.SYSTEM_PROMPT
+
+
+def test_is_reasoning_model():
+    assert g.is_reasoning_model("openai/gpt-oss-120b")
+    assert g.is_reasoning_model("o3-mini")
+    assert not g.is_reasoning_model("gpt-4.1-mini")

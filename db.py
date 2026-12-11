@@ -368,6 +368,7 @@ def count_recent_resets(user_id: int, window_seconds: int) -> int:
 
 def get_valid_reset(token: str) -> Optional[int]:
     """User id for an unused, unexpired reset token (does not consume it)."""
+    token = (token or "").strip()
     if not token:
         return None
     with engine().connect() as conn:
@@ -381,6 +382,9 @@ def get_valid_reset(token: str) -> Optional[int]:
 
 def complete_password_reset(token: str, new_password_hash: str) -> Optional[int]:
     """Atomically consume the token, set the new password and sign out every session."""
+    token = (token or "").strip()
+    if not token:
+        return None
     now = _now()
     with engine().begin() as conn:
         res = conn.execute(
@@ -436,6 +440,9 @@ def create_email_verification(user_id: int, token: str, ttl_seconds: int) -> Non
 
 def complete_email_verification(token: str) -> Optional[int]:
     """Consume a verification token and mark the email verified. Returns the user id or None."""
+    token = (token or "").strip()
+    if not token:
+        return None
     now = _now()
     with engine().begin() as conn:
         row = conn.execute(select(email_verifications).where(

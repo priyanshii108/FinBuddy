@@ -223,21 +223,25 @@ def generate_live_response(client, model_name: str, question: str) -> str:
     """Answer exactly as the app does: topic check first, then the finance-only system prompt."""
     if not guardrails.is_allowed(guardrails.classify(question, [], client=client, model=model_name)):
         return guardrails.OFF_TOPIC_REPLY
+    use_low = guardrails.is_reasoning_model(model_name)
     try:
+        resp_kwargs = {"reasoning": {"effort": "low"}} if use_low else {}
         api_response = client.responses.create(
-            model=model_name, input=question, instructions=guardrails.SYSTEM_PROMPT
+            model=model_name, input=question, instructions=guardrails.SYSTEM_PROMPT, **resp_kwargs
         )
         if api_response.output_text:
             return api_response.output_text
     except Exception:
         pass  # Providers without the Responses API (Groq, GitHub Models, Gemini) use Chat Completions.
     try:
+        chat_kwargs = {"reasoning_effort": "low"} if use_low else {}
         chat_resp = client.chat.completions.create(
             model=model_name,
             messages=[
                 {"role": "system", "content": guardrails.SYSTEM_PROMPT},
                 {"role": "user", "content": question},
             ],
+            **chat_kwargs,
         )
         return chat_resp.choices[0].message.content or ""
     except Exception as e:
