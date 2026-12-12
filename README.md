@@ -1,6 +1,8 @@
 # FinBuddy
 ### Domain-Restricted Personal Finance AI Chatbot & Evaluation Platform
 
+**Repository:** [github.com/priyanshii108/FinBuddy](https://github.com/priyanshii108/FinBuddy)
+
 **FinBuddy** is a finance-domain-restricted AI chatbot built for Indian financial websites with a clean, formal interface. Every user message passes through a two-layer domain guardrail so off-topic queries and prompt-injection attempts are refused, while personal finance questions receive proportional, plain-language guidance backed by deterministic Python financial math, persistent user accounts, website `<iframe>` embedding, and an automated evaluation suite.
 
 ---
@@ -69,7 +71,7 @@ finBuddy/
 ├── streamlit_app.py       # Streamlit user interface
 ├── auth_routes.py         # HTTP routes + middleware: session cookie, sign-out, security headers
 ├── account_ui.py          # Account settings page and legal pages
-├── mailer.py              # Emails: verification, password reset, security alerts (SMTP)
+├── mailer.py              # Emails: verification, password reset, security alerts (Brevo API + SMTP)
 ├── legal/                 # privacy.md and terms.md (have them reviewed before launch)
 ├── Dockerfile             # Production container (non-root, health check)
 ├── render.yaml            # Render Blueprint (Docker + env configuration)
@@ -109,14 +111,22 @@ finBuddy/
 - Python 3.10+
 - Activated virtual environment (`.venv`)
 
+```bash
+git clone https://github.com/priyanshii108/FinBuddy.git
+cd finBuddy
+```
+
 ### 2. Environment Configuration
 Create a `.env` file in the project root (or copy from `.env.example`):
 
 ```bash
 # .env
-OPENAI_API_KEY=your_actual_openai_api_key_here
-OPENAI_BASE_URL=            # optional, e.g. https://api.groq.com/openai/v1
-OPENAI_MODEL=gpt-4.1-mini
+OPENAI_API_KEY=your_actual_api_key_here
+OPENAI_BASE_URL=            # e.g. https://api.groq.com/openai/v1
+OPENAI_MODEL=gpt-4.1-mini   # e.g. openai/gpt-oss-120b on Groq
+DATABASE_URL=               # leave empty for local SQLite; set postgresql://... in production
+PUBLIC_CHAT_MODE=0          # 1 = open directly in guest chat; 0 = sign-in + "Continue as guest"
+ALLOWED_FRAME_ANCESTORS=    # e.g. https://your-finance-site.com for iframe embeds
 ```
 
 > **Security Note:** Never commit `.env` to Git. The project `.gitignore` automatically excludes `.env` and `.venv/`. FinBuddy never logs or displays API keys.
@@ -176,7 +186,7 @@ FinBuddy ships a `render.yaml` Blueprint. Render's free plan blocks outgoing SMT
 
 1. **Database (Neon):** create a free project at [neon.tech](https://neon.tech), region close to your users (e.g. *AWS Asia Pacific (Singapore)*). Copy the connection string (`postgresql://...?sslmode=require`). FinBuddy creates its tables on first start.
 2. **Email (Brevo):** sign up at [brevo.com](https://www.brevo.com), add and verify your sender address under **Senders, Domains & Dedicated IPs → Senders**, then create a key under **SMTP & API → API Keys**. Test locally by adding `BREVO_API_KEY` to `.env` and running `python mailer.py you@example.com`.
-3. **Code (GitHub):** push this repository to a new **private** GitHub repo. `.env`, `secrets.toml` and `data/` are git-ignored.
+3. **Code (GitHub):** push your repository to GitHub (`.env`, `secrets.toml` and `data/` are git-ignored).
 4. **App (Render):** in [dashboard.render.com](https://dashboard.render.com) choose **New → Blueprint**, connect the repo, and fill in the requested secrets: `DATABASE_URL`, `OPENAI_API_KEY`, `BREVO_API_KEY`, `SMTP_FROM` (the verified sender, e.g. `FinBuddy <you@gmail.com>`) and `SUPPORT_EMAIL`.
 5. Open `https://<service>.onrender.com/api/health` (should show `{"status":"ok"}`), then sign up, chat, and try *Forgot password?*.
 
