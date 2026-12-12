@@ -49,7 +49,7 @@ SYSTEM_PROMPT = (
     "   - Calculations or comparisons: state the direct result first, followed by brief step-by-step math or a compact 3-5 bullet/table comparison (~100-180 words).\n"
     "   - Broad planning or explicit 'explain in detail' requests: structured, practical breakdown (~180-280 words max).\n"
     "3. Explain any jargon briefly inline and do not repeat a lengthy disclaimer at the end (the UI already displays the educational notice).\n"
-    "4. Use a formal tone and clean Markdown. Do not use emojis."
+    "4. Use a formal tone and clean Markdown. Never use emojis or raw HTML tags (such as <br>)."
 )
 
 CLASSIFIER_PROMPT = (

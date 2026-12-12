@@ -9,6 +9,7 @@ data/
 .git/
 .claude/
 .agents/
+docs/
 tests/
 *.md
 !legal/*.md

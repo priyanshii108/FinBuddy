@@ -8,6 +8,14 @@
 
 ---
 
+## 📸 Screenshots
+
+| Guest Mode (No Sign-In Required) | Signed-In Session (Saved Chats & Budget Snapshot) |
+| :---: | :---: |
+| ![FinBuddy Guest Chat](docs/screenshots/guest-chat.jpg) | ![FinBuddy Signed-In Chat](docs/screenshots/signed-in-chat.jpg) |
+
+---
+
 ## 🌟 Key Features
 
 1. **Educational Finance Assistant**

@@ -463,8 +463,9 @@ def onboarding_dialog():
 
 
 def md_safe(text: str) -> str:
-    """Escape dollar signs so currency amounts are not rendered as LaTeX math."""
-    return re.sub(r"(?<!\\)\$", r"\\$", text or "")
+    """Escape dollar signs and replace raw <br> tags so Markdown tables render cleanly."""
+    cleaned = re.sub(r"<br\s*/?>", " ", text or "", flags=re.IGNORECASE)
+    return re.sub(r"(?<!\\)\$", r"\\$", cleaned)
 
 
 def new_chat():
