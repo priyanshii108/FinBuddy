@@ -1,6 +1,7 @@
 # FinBuddy
 ### Domain-Restricted Personal Finance AI Chatbot & Evaluation Platform
 
+**Live App:** [finbuddy-7tjn.onrender.com](https://finbuddy-7tjn.onrender.com) · **Guest Chat:** [/?guest=1](https://finbuddy-7tjn.onrender.com/?guest=1) · **Embed Widget:** [/?embed=1](https://finbuddy-7tjn.onrender.com/?embed=1)  
 **Repository:** [github.com/priyanshii108/FinBuddy](https://github.com/priyanshii108/FinBuddy)
 
 **FinBuddy** is a finance-domain-restricted AI chatbot built for Indian financial websites with a clean, formal interface. Every user message passes through a two-layer domain guardrail so off-topic queries and prompt-injection attempts are refused, while personal finance questions receive proportional, plain-language guidance backed by deterministic Python financial math, persistent user accounts, website `<iframe>` embedding, and an automated evaluation suite.
@@ -188,7 +189,7 @@ FinBuddy ships a `render.yaml` Blueprint. Render's free plan blocks outgoing SMT
 2. **Email (Brevo):** sign up at [brevo.com](https://www.brevo.com), add and verify your sender address under **Senders, Domains & Dedicated IPs → Senders**, then create a key under **SMTP & API → API Keys**. Test locally by adding `BREVO_API_KEY` to `.env` and running `python mailer.py you@example.com`.
 3. **Code (GitHub):** push your repository to GitHub (`.env`, `secrets.toml` and `data/` are git-ignored).
 4. **App (Render):** in [dashboard.render.com](https://dashboard.render.com) choose **New → Blueprint**, connect the repo, and fill in the requested secrets: `DATABASE_URL`, `OPENAI_API_KEY`, `BREVO_API_KEY`, `SMTP_FROM` (the verified sender, e.g. `FinBuddy <you@gmail.com>`) and `SUPPORT_EMAIL`.
-5. Open `https://<service>.onrender.com/api/health` (should show `{"status":"ok"}`), then sign up, chat, and try *Forgot password?*.
+5. Open `https://finbuddy-7tjn.onrender.com/api/health` (should show `{"status":"ok"}`), then sign up, chat, and try *Forgot password?*.
 
 Notes: email links use the Render URL automatically (`RENDER_EXTERNAL_URL`); set `APP_BASE_URL` only for a custom domain. The free instance sleeps after 15 minutes without traffic, so the first visit afterwards takes about a minute. Every `git push` to `main` redeploys.
 
@@ -225,7 +226,7 @@ pytest -v
 Set `ALLOWED_FRAME_ANCESTORS` in your environment (e.g., `https://your-finance-site.com`), then embed the compact guest-enabled widget view (`/?embed=1`):
 ```html
 <iframe
-  src="https://<your-service>.onrender.com/?embed=1"
+  src="https://finbuddy-7tjn.onrender.com/?embed=1"
   width="420"
   height="640"
   style="border: 1px solid #E5E7EB; border-radius: 12px;"
