@@ -1,19 +1,18 @@
-# FinBuddy 💰
-### Personal Finance Chatbot with LLM Output Evaluation
+# FinBuddy
+### Domain-Restricted Personal Finance AI Chatbot & Evaluation Platform
 
-**FinBuddy** is a beginner-friendly, educational personal finance chatbot **for India** and LLM evaluation platform designed for classroom demonstrations. It pairs conversational financial guidance powered by the **OpenAI Python SDK Responses API** with **deterministic Python-based financial mathematics** and a **transparent evaluation suite** that benchmarks AI responses against ground-truth criteria.
+**FinBuddy** is a finance-domain-restricted AI chatbot built for Indian financial websites with a clean, formal interface. Every user message passes through a two-layer domain guardrail so off-topic queries and prompt-injection attempts are refused, while personal finance questions receive proportional, plain-language guidance backed by deterministic Python financial math, persistent user accounts, website `<iframe>` embedding, and an automated evaluation suite.
 
 ---
 
 ## 🌟 Key Features
 
 1. **Educational Finance Assistant**
-   - Built with the official **OpenAI Python SDK Responses API**.
-   - Configurable model via `OPENAI_MODEL` environment variable (defaults to `gpt-4.1-mini`).
-   - *Streaming replies (`chat_engine.py`):* answers appear as they are written. Reasoning tokens from reasoning models are hidden, and providers without the Responses API fall back to streaming Chat Completions.
-   - Indian context throughout: amounts in ₹ with lakh/crore grouping (₹1,25,000), and guidance on budgeting, emergency funds, SIPs and mutual funds, PPF/EPF/NPS, FDs, the old vs new income tax regimes, loan EMIs and credit card debt.
+   - Built with the official **OpenAI Python SDK** (`responses.create` with streaming `chat.completions` fallback in `chat_engine.py`) and configurable via `OPENAI_BASE_URL` / `OPENAI_MODEL` (Groq, OpenAI, Gemini, GitHub Models, or custom endpoints).
+   - *Proportional & fast replies:* tunes reasoning models (`reasoning_effort="low"`) and instructs the model to match answer length to question complexity (~60–120 words for quick questions, compact tables/steps for calculations).
+   - Indian context throughout: amounts in ₹ with lakh/crore grouping (₹1,25,000), and guidance on budgeting, emergency funds, SIPs and mutual funds, PPF/EPF/NPS, FDs, old vs. new income tax regimes, loan EMIs, and credit card debt.
    - *Educational Guardrail:* Clearly designated as educational guidance, not advice from a SEBI-registered investment adviser or tax professional.
-   - *Finance-only scope (`guardrails.py`):* every message is first classified as FINANCE, CHAT (greetings) or OTHER by a short model call that also sees recent conversation, so follow-ups like "explain more" still work. Off-topic questions (politics, sports, general knowledge, coding, jokes, attempts to override instructions, etc.) receive a polite refusal and never reach the main model. The system prompt enforces the same rule as a second layer, and a keyword check is used in offline mode or if the classifier call fails.
+   - *Finance-only scope (`guardrails.py`):* every message is first classified as `FINANCE`, `CHAT` (greetings), or `OTHER` by a context-aware model call (seeing recent conversation turns for follow-ups), with a keyword/marker heuristic fallback when offline or if the classifier call fails. Off-topic questions (politics, sports, general knowledge, coding, jokes, prompt-injection attempts) receive a polite refusal and never reach the main model.
 
 2. **Deterministic Python Financial Engine (`finance.py`)**
    - Financial calculations are strictly computed in Python to eliminate AI arithmetic hallucinations.
@@ -57,7 +56,7 @@
    | Sign-in hand-off | The UI hands sign-in to the cookie-setting route with a one-time ticket (60 s, single use) bound to a per-browser HttpOnly device cookie, which prevents login-CSRF. |
    | Abuse limits | Per-IP limits on sign-ups (10/h), sign-ins (60/15 min) and reset requests (10/h), on top of per-account limits. |
    | Password reset | 256-bit token, hashed at rest, single use, 30-minute expiry, only the newest link is valid, max 3 emails per hour. The response is identical whether or not the email exists. The link uses the configured `APP_BASE_URL`, never the request's Host header. |
-   | HTTP hardening | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy: no-referrer` (tokens never leak via Referer), `Permissions-Policy`, HSTS on HTTPS, same-origin check on sign-out. |
+   | HTTP hardening | `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN` (or `Content-Security-Policy: frame-ancestors` when `ALLOWED_FRAME_ANCESTORS` is set), `Referrer-Policy: no-referrer`, `Permissions-Policy`, HSTS on HTTPS, same-origin check on sign-out. |
    | Secrets | API keys, SMTP and database credentials live in `.env`; Google OAuth settings in `.streamlit/secrets.toml`. Both are git-ignored. The local SQLite file is readable only by its owner (`chmod 600`). |
 
 ---
@@ -73,6 +72,8 @@ finBuddy/
 ├── mailer.py              # Emails: verification, password reset, security alerts (SMTP)
 ├── legal/                 # privacy.md and terms.md (have them reviewed before launch)
 ├── Dockerfile             # Production container (non-root, health check)
+├── render.yaml            # Render Blueprint (Docker + env configuration)
+├── .dockerignore          # Excludes local .env, data/, tests/, and .venv/ from image
 ├── finance.py             # Deterministic Python financial calculation engine
 ├── evaluate.py            # LLM output evaluation module (offline & live)
 ├── db.py                  # Database layer (SQLAlchemy): users, sessions, budgets, chats
@@ -89,12 +90,14 @@ finBuddy/
 ├── .streamlit/secrets.toml.example  # Template for Google sign-in settings
 ├── pytest.ini             # Pytest configuration
 ├── tests/
-│   ├── test_finance.py    # Unit tests for financial calculations & validations
-│   ├── test_evaluate.py   # Unit tests for evaluation metrics & token extraction
-│   ├── test_db_auth.py    # Unit tests for accounts, sessions, lockout, password reset & data privacy
-│   ├── test_auth_routes.py # Tests for the cookie / sign-out HTTP routes and security headers
-│   ├── test_guardrails.py # Unit tests for the finance-only topic guardrails
-│   └── test_chat_engine.py # Unit tests for reply streaming and provider fallback
+│   ├── test_finance.py     # Unit tests for financial calculations & validations
+│   ├── test_evaluate.py    # Unit tests for evaluation metrics & token extraction
+│   ├── test_db_auth.py     # Unit tests for accounts, sessions, lockout, password reset & data privacy
+│   ├── test_auth_routes.py # Tests for cookie/sign-out HTTP routes, CSP frame-ancestors & security headers
+│   ├── test_guardrails.py  # Unit tests for the finance-only topic guardrails & model routing
+│   ├── test_chat_engine.py # Unit tests for reply streaming and provider fallback
+│   ├── test_guest_embed.py # Headless UI tests for guest mode and compact embed mode
+│   └── test_mailer.py      # Unit tests for Brevo/SMTP email delivery & PostgreSQL URL handling
 └── README.md              # Project documentation and guide
 ```
 
@@ -203,21 +206,38 @@ Open your browser to the local URL (usually `http://localhost:8501`).
   ```
 
 ### C. Run the Tests
-Execute the full test suite (financial math + evaluation logic, 100% offline):
+Execute the full test suite (131 offline unit, HTTP route, and headless UI tests):
 ```bash
 pytest -v
 ```
 
+### D. Embed FinBuddy on a Financial Website (`<iframe>`)
+Set `ALLOWED_FRAME_ANCESTORS` in your environment (e.g., `https://your-finance-site.com`), then embed the compact guest-enabled widget view (`/?embed=1`):
+```html
+<iframe
+  src="https://<your-service>.onrender.com/?embed=1"
+  width="420"
+  height="640"
+  style="border: 1px solid #E5E7EB; border-radius: 12px;"
+  title="FinBuddy Personal Finance Assistant">
+</iframe>
+```
+You can also set `PUBLIC_CHAT_MODE=1` if you want visitors on the main URL to land straight in guest chat without a sign-in gate (`GUEST_RATE_LIMIT_PER_HOUR` defaults to `60`).
+
 ---
 
-## 🧪 Evaluation Methodology
+## 🧪 Evaluation Methodology & Benchmarks
 
 | Evaluation Metric | What it Measures | Limitations / Transparency Note |
 | :--- | :--- | :--- |
 | **Keyword Recall Score** | % of essential domain terms present in the response | *Lexical proxy only.* Does not guarantee semantic understanding or logical validity. |
 | **Jaccard Token Similarity** | Lexical overlap with the gold standard reference answer | Sensitive to phrasing; lower for valid paraphrases. |
 | **Exact Numerical Verification** | Presence of mathematically correct figures within tolerance | Verifies factual and arithmetic precision for calculations. |
-| **Overall Status (PASS/FAIL)** | Combined check: Keyword Score $\ge 50\%$ AND Numerical Check is PASS | Simple classroom benchmark for comparing model prompt variations. |
+| **Overall Status (PASS/FAIL)** | Combined check: Keyword Score $\ge 50\%$ AND Numerical Check is PASS | Benchmark for comparing model and prompt variations. |
+
+**Latest Verified Benchmarks (`test_cases.csv`, 11 cases):**
+- **Offline baseline:** `11 / 11` passed (**100.0%** pass rate, **95.37%** avg keyword recall, **100.0%** numerical accuracy).
+- **Live evaluation (`openai/gpt-oss-120b` via Groq):** `10 / 11` passed (**90.91%** pass rate, **97.73%** avg keyword recall, **100%** guardrail accuracy on off-topic & jailbreak prompts).
 
 ---
 
@@ -228,5 +248,5 @@ pytest -v
 
 ---
 
-## 📜 License & Classroom Attribution
-Created for educational and classroom demonstration purposes.
+## 📜 License & Disclaimer
+FinBuddy provides general educational information about personal finance in India and is not a SEBI-registered investment adviser, tax consultant, or chartered accountant.
