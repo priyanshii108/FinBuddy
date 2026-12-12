@@ -82,6 +82,7 @@ finBuddy/
 ├── account_ui.py          # Account settings page and legal pages
 ├── mailer.py              # Emails: verification, password reset, security alerts (Brevo API + SMTP)
 ├── legal/                 # privacy.md and terms.md (have them reviewed before launch)
+├── docs/screenshots/      # README screenshots (guest-chat.jpg, signed-in-chat.jpg)
 ├── Dockerfile             # Production container (non-root, health check)
 ├── render.yaml            # Render Blueprint (Docker + env configuration)
 ├── .dockerignore          # Excludes local .env, data/, tests/, and .venv/ from image
@@ -122,7 +123,7 @@ finBuddy/
 
 ```bash
 git clone https://github.com/priyanshii108/FinBuddy.git
-cd finBuddy
+cd FinBuddy
 ```
 
 ### 2. Environment Configuration
